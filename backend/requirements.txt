@@ -1,0 +1,13 @@
+flask
+flask-cors
+cryptography
+pydantic
+pdfplumber
+python-docx
+pytesseract
+Pillow
+openai
+google-generativeai
+groq
+requests
+python-dotenv

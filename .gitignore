@@ -46,3 +46,9 @@ coverage/
 # Build artifacts
 *.tsbuildinfo
 
+# Databases and Keys
+*.db
+*.key
+
+# Temporary/Debug files
+test_output.txt

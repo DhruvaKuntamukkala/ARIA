@@ -3,7 +3,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
 
 (() => {
     console.log('WebPilot content loaded');
-    
+
     // Enable stealth mode for sites with anti-bot protection
     if (needsStealthMode(window.location.href)) {
         console.log('[Stealth] Enabling anti-detection for:', window.location.hostname);
@@ -57,42 +57,39 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         el.dispatchEvent(new Event('change', { bubbles: true }));
     };
 
-    const typeText = async (selector: string, text: string) => {
-        await waitFor(selector, 5000);
-        let target = queryDeep(selector) as HTMLElement | null;
-        if (!target) {
-            // Try self-healing selectors
-            target = tryFuzzySelectors(selector) as HTMLElement | null;
+    const typeText = async (target: string | Element, text: string) => {
+        let el: HTMLElement | null = null;
+        if (typeof target === 'string') {
+            await waitFor(target, 5000);
+            el = queryDeep(target) as HTMLElement | null;
+            if (!el) el = tryFuzzySelectors(target) as HTMLElement | null;
+        } else {
+            el = target as HTMLElement;
         }
-        if (!target) throw new Error('Input not found');
 
-        target.focus();
+        if (!el) throw new Error('Input target not found');
+
+        el.focus();
 
         // Support contenteditable targets too (some sites use div[contenteditable]).
-        const isContentEditable =
-            (target as any).isContentEditable === true || target.getAttribute('contenteditable') === 'true';
+        const isContentEditable = (el as any).isContentEditable || el.getAttribute('contenteditable') === 'true';
 
         if (isContentEditable) {
-            // Replace content in one shot and fire input/change.
-            (target as HTMLElement).textContent = text;
-            dispatchInputEvents(target);
+            el.textContent = text;
+            dispatchInputEvents(el);
             return true;
         }
 
-        const el = target as HTMLInputElement | HTMLTextAreaElement;
-        // Clear first (and dispatch), then set value in one shot to avoid mangling/duplication by site listeners.
-        setNativeValue(el, '');
-        dispatchInputEvents(el);
-        setNativeValue(el, text);
+        const input = el as HTMLInputElement | HTMLTextAreaElement;
+        setNativeValue(input, '');
+        dispatchInputEvents(input);
+        setNativeValue(input, text);
         try {
-            // Put caret at end for better compatibility with some handlers.
-            if (typeof (el as any).setSelectionRange === 'function') {
-                (el as any).setSelectionRange(text.length, text.length);
+            if (typeof (input as any).setSelectionRange === 'function') {
+                (input as any).setSelectionRange(text.length, text.length);
             }
-        } catch {
-            // ignore
-        }
-        dispatchInputEvents(el);
+        } catch { /* ignore */ }
+        dispatchInputEvents(input);
         return true;
     };
 
@@ -133,7 +130,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
     };
 
     // Edge case handlers
-    
+
     /**
      * Dismiss modals and popups automatically
      */
@@ -214,9 +211,9 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
 
             // Monitor XHR requests
             const originalOpen = originalXHR.prototype.open;
-            originalXHR.prototype.open = function (...args) {
+            originalXHR.prototype.open = function (...args: [string, string | URL, boolean?, string?, string?]) {
                 lastActivity = Date.now();
-                return originalOpen.apply(this, args);
+                return originalOpen.apply(this, args as [string, string | URL, boolean, string?, string?]);
             };
 
             // Check for idle
@@ -290,7 +287,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         let pendingFetch = 0;
         let lastMutation = Date.now();
         const originalFetch = window.fetch;
-        window.fetch = function(...args) {
+        window.fetch = function (...args) {
             pendingFetch++;
             return originalFetch.apply(this, args).finally(() => { pendingFetch--; });
         };
@@ -341,7 +338,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         const candidatesSelector = 'button, a, input, select, textarea, [role="button"], [aria-label], [onclick]';
         const allElements = allDeep(document);
         console.log(`[WebPilot] Building snapshot: ${allElements.length} total elements`);
-        
+
         const elements = allElements
             .filter((el) => {
                 if (!(el as Element).matches?.(candidatesSelector)) return false;
@@ -349,7 +346,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 const computed = getComputedStyle(el as HTMLElement);
                 return rect && rect.width > 0 && rect.height > 0 && computed.visibility !== 'hidden' && computed.display !== 'none';
             })
-            .slice(0, 200)
+            .slice(0, 500)
             .map((el) => {
                 const rect = (el as HTMLElement).getBoundingClientRect?.();
                 const text = ((el as HTMLElement).innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -373,19 +370,19 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                     guess,
                 };
             });
-        
+
         // Add metadata to help LLM understand if page is loaded/useful
         const inputCount = elements.filter(e => e.tag === 'input').length;
         const buttonCount = elements.filter(e => e.tag === 'button' || e.attrs.role === 'button').length;
         const linkCount = elements.filter(e => e.tag === 'a').length;
-        const hasSearchBox = elements.some(e => 
-            e.tag === 'input' && 
-            (e.attrs.type === 'search' || 
-             e.attrs.placeholder?.toLowerCase().includes('search') ||
-             e.attrs.ariaLabel?.toLowerCase().includes('search'))
+        const hasSearchBox = elements.some(e =>
+            e.tag === 'input' &&
+            (e.attrs.type === 'search' ||
+                e.attrs.placeholder?.toLowerCase().includes('search') ||
+                e.attrs.ariaLabel?.toLowerCase().includes('search'))
         );
         const hasForm = document.querySelector('form') !== null;
-        
+
         console.log(`[WebPilot] Snapshot: ${elements.length} interactive elements found on ${location.href}`);
         console.log(`[WebPilot] Page stats: ${inputCount} inputs, ${buttonCount} buttons, ${linkCount} links, hasSearchBox=${hasSearchBox}, hasForm=${hasForm}`);
         console.log(`[WebPilot] Sample elements:`, elements.slice(0, 5).map(e => ({
@@ -394,10 +391,10 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
             placeholder: e.attrs.placeholder,
             text: e.text?.slice(0, 30)
         })));
-        
-        return { 
-            url: location.href, 
-            title: document.title, 
+
+        return {
+            url: location.href,
+            title: document.title,
             elements,
             metadata: {
                 totalInteractive: elements.length,
@@ -418,115 +415,170 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         return !!rect && rect.width > 0 && rect.height > 0 && getComputedStyle(el as Element as HTMLElement).visibility !== 'hidden';
     };
 
-    // Modern site patterns (2024) - inlined for content script
-    const getModernPatterns = (): Record<string, Record<string, string[]>> => {
-        const hostname = location.hostname.toLowerCase().replace(/^www\./, '');
-        const patterns: Record<string, Record<string, string[]>> = {
-            'youtube.com': {
-                'video tile': ['ytd-rich-item-renderer a#thumbnail', 'ytd-video-renderer a#thumbnail', 'ytd-grid-video-renderer a.yt-simple-endpoint', 'a#video-title-link'],
-                'search box': ['input#search', 'ytd-searchbox input', 'input[aria-label="Search"]', 'input[name="search_query"]'],
-                'search button': ['button#search-icon-legacy', 'button[aria-label="Search"]', 'ytd-searchbox button#search-icon-legacy'],
-                'subscribe button': ['ytd-subscribe-button-renderer button', 'button[aria-label*="Subscribe"]'],
-                'like button': ['button[aria-label*="like"]', 'ytd-toggle-button-renderer button'],
-                'play button': ['button.ytp-play-button', 'button[aria-label="Play"]']
-            },
-            'amazon.com': {
-                'product tile': ['div[data-component-type="s-search-result"] h2 a', 'div.s-result-item h2 a', '[data-cy="title-recipe"] a', 'div[data-asin] h2 a'],
-                'add to cart': ['input#add-to-cart-button', 'button#add-to-cart-button', 'input[name="submit.add-to-cart"]', 'button[name="submit.add-to-cart"]'],
-                'search box': ['input#twotabsearchtextbox', 'input#nav-search-bar-input', 'input[aria-label*="Search"]'],
-                'search button': ['input#nav-search-submit-button', 'button#nav-search-submit-button', 'input[value="Go"]'],
-                'buy now': ['input#buy-now-button', 'button#buy-now-button']
-            },
-            'amazon.in': {
-                'product tile': ['div[data-component-type="s-search-result"] h2 a', 'div.s-result-item h2 a', 'div[data-asin] h2 a'],
-                'add to cart': ['input#add-to-cart-button', 'button#add-to-cart-button', 'input[name="submit.add-to-cart"]'],
-                'search box': ['input#twotabsearchtextbox', 'input#nav-search-bar-input'],
-                'search button': ['input#nav-search-submit-button', 'button#nav-search-submit-button']
-            },
-            'linkedin.com': {
-                'easy apply': ['button.jobs-apply-button', 'button[aria-label*="Easy Apply"]', 'button[data-control-name="jobdetails_topcard_inapply"]'],
-                'search box': ['input[aria-label*="Search"]', 'input.search-global-typeahead__input'],
-                'connect button': ['button[aria-label*="Connect"]', 'button[data-control-name="connect"]'],
-                'next button': ['button[aria-label*="next step"]', 'button[aria-label*="Review"]', 'button[aria-label*="Submit"]']
-            },
-            'twitter.com': {
-                'tweet button': ['button[data-testid="tweetButtonInline"]', 'a[data-testid="SideNav_NewTweet_Button"]'],
-                'search box': ['input[data-testid="SearchBox_Search_Input"]', 'input[aria-label="Search query"]'],
-                'like button': ['button[data-testid="like"]', 'div[data-testid="like"]'],
-                'retweet button': ['button[data-testid="retweet"]']
-            },
-            'x.com': {
-                'tweet button': ['button[data-testid="tweetButtonInline"]'],
-                'search box': ['input[data-testid="SearchBox_Search_Input"]']
-            },
-            'github.com': {
-                'repository link': ['a[data-testid="results-list"] h3', 'h3 a[href*="/"]'],
-                'search box': ['input[name="q"]', 'input[placeholder*="Search"]'],
-                'star button': ['button[data-ga-click*="star"]', 'button[aria-label*="Star"]']
-            },
-            'reddit.com': {
-                'search box': ['input[name="q"]', 'input[placeholder*="Search"]'],
-                'upvote button': ['button[aria-label*="Upvote"]', 'div[aria-label*="upvote"]'],
-                'post title': ['h3[slot="title"]', 'a[slot="full-post-link"]']
-            },
-            'stackoverflow.com': {
-                'search box': ['input[name="q"]', 'input[placeholder*="Search"]'],
-                'upvote button': ['button[aria-label*="Up vote"]', 'button.js-vote-up-btn']
-            }
-        };
-        
-        return patterns[hostname] || patterns[hostname.split('.').slice(-2).join('.')] || {};
-    };
-
+    /**
+     * Generic semantic element finder — works on ANY website.
+     * No hardcoded site-specific selectors.
+     * Uses aria-labels, placeholders, roles, names, text content, contenteditable, shadow DOM.
+     */
     const findBySemantic = (desc: string): Element | null => {
         const lower = desc.toLowerCase();
-        const modernPatterns = getModernPatterns();
-        
-        const preferInputs = /(box|input|field|bar)/.test(lower);
-        
-        // Site-specific: YouTube search input often lives inside ytd-searchbox shadow root
-        if (preferInputs && /search/.test(lower) && location.hostname.includes('youtube')) {
-            const host = document.querySelector('ytd-searchbox') as any;
-            const sr: ShadowRoot | null = host?.shadowRoot ?? null;
-            if (sr) {
-                const ytInput = sr.querySelector('input.ytSearchboxComponentInput, input#search, input[aria-label="Search"], input[type="search"]');
-                if (isInteractable(ytInput)) return ytInput as Element;
-            }
-        }
-        
-        // Try modern patterns first
-        for (const [key, selectors] of Object.entries(modernPatterns)) {
-            if (lower.includes(key) || key.includes(lower)) {
-                for (const sel of selectors) {
-                    const el = queryDeep(sel);
-                    if (!isInteractable(el)) continue;
-                    if (preferInputs && (el as HTMLElement).tagName.toLowerCase() !== 'input' && (el as HTMLElement).tagName.toLowerCase() !== 'textarea') continue;
-                    return el!;
+        const preferInputs = /(box|input|field|bar|text|area|prompt|message|chat)/.test(lower);
+
+        // 0. Shadow DOM scan — check all shadow roots for inputs
+        if (preferInputs) {
+            const allElements = document.querySelectorAll('*');
+            for (const host of Array.from(allElements)) {
+                const sr = (host as any).shadowRoot as ShadowRoot | null;
+                if (!sr) continue;
+                const candidates = sr.querySelectorAll('input, textarea, [contenteditable="true"], [role="textbox"]');
+                for (const el of Array.from(candidates)) {
+                    const label = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '').toLowerCase();
+                    if (label && lower.split(/\s+/).some(w => label.includes(w)) && isInteractable(el)) return el;
                 }
             }
         }
-        
-        // Fallback to generic patterns
+
+        // 1. Try to find by aria-label (most reliable across all sites)
+        const ariaElements = document.querySelectorAll('[aria-label]');
+        for (const el of Array.from(ariaElements)) {
+            const label = (el.getAttribute('aria-label') || '').toLowerCase();
+            if (label && lower.split(/\s+/).some(w => w.length > 2 && label.includes(w)) && isInteractable(el)) {
+                if (preferInputs) {
+                    const tag = (el as HTMLElement).tagName.toLowerCase();
+                    if (tag === 'input' || tag === 'textarea') return el;
+                    if ((el as HTMLElement).isContentEditable) return el;
+                    // Check if this element contains an input
+                    const inner = el.querySelector('input, textarea, [contenteditable="true"]');
+                    if (inner && isInteractable(inner)) return inner;
+                    continue; // Skip non-input elements when preferring inputs
+                } else {
+                    return el;
+                }
+            }
+        }
+
+        // 2. Try by placeholder text (great for form fields)
+        const placeholderEls = document.querySelectorAll('input[placeholder], textarea[placeholder]');
+        for (const el of Array.from(placeholderEls)) {
+            const ph = (el.getAttribute('placeholder') || '').toLowerCase();
+            if (ph && lower.split(/\s+/).some(w => w.length > 2 && ph.includes(w)) && isInteractable(el)) return el;
+        }
+
+        // 3. Try contenteditable elements (ChatGPT, Notion, Google Docs, etc.)
+        if (preferInputs) {
+            const editables = document.querySelectorAll('[contenteditable="true"], [role="textbox"]');
+            for (const el of Array.from(editables)) {
+                if (!isInteractable(el)) continue;
+                const label = (el.getAttribute('aria-label') || el.getAttribute('aria-placeholder') || el.getAttribute('data-placeholder') || '').toLowerCase();
+                if (label && lower.split(/\s+/).some(w => w.length > 2 && label.includes(w))) return el;
+                // If we're looking for "search", "message", "prompt", "chat" — contenteditable is likely it
+                if (/search|message|prompt|chat|type|ask|write/.test(lower)) return el;
+            }
+        }
+
+        // 4. Try by name attribute
+        const nameEls = document.querySelectorAll('input[name], textarea[name], select[name]');
+        for (const el of Array.from(nameEls)) {
+            const name = (el.getAttribute('name') || '').toLowerCase();
+            if (name && lower.split(/\s+/).some(w => w.length > 2 && name.includes(w)) && isInteractable(el)) return el;
+        }
+
+        // 5. Try by id attribute (fuzzy)
+        const searchWords = lower.split(/\s+/).filter(w => w.length > 2);
+        for (const kw of searchWords) {
+            const byId = document.querySelectorAll(`[id*="${kw}" i]`);
+            for (const el of Array.from(byId)) {
+                if (!isInteractable(el)) continue;
+                if (preferInputs) {
+                    const tag = (el as HTMLElement).tagName.toLowerCase();
+                    if (tag === 'input' || tag === 'textarea' || tag === 'select') return el;
+                    if ((el as HTMLElement).isContentEditable) return el;
+                    const inner = el.querySelector('input, textarea, select, [contenteditable="true"]');
+                    if (inner && isInteractable(inner)) return inner;
+                } else {
+                    return el;
+                }
+            }
+        }
+
+        // 6. Try by data-testid or data-cy (React/modern frameworks)
+        for (const kw of searchWords) {
+            const byTestId = document.querySelectorAll(`[data-testid*="${kw}" i], [data-cy*="${kw}" i], [data-test*="${kw}" i]`);
+            for (const el of Array.from(byTestId)) {
+                if (isInteractable(el)) {
+                    if (preferInputs) {
+                        const tag = (el as HTMLElement).tagName.toLowerCase();
+                        if (tag === 'input' || tag === 'textarea') return el;
+                        if ((el as HTMLElement).isContentEditable) return el;
+                        const inner = el.querySelector('input, textarea, [contenteditable="true"]');
+                        if (inner && isInteractable(inner)) return inner;
+                    } else {
+                        return el;
+                    }
+                }
+            }
+        }
+
+        // 7. Try by role
+        const roleEls = document.querySelectorAll('[role]');
+        for (const el of Array.from(roleEls)) {
+            const role = (el.getAttribute('role') || '').toLowerCase();
+            const text = ((el as HTMLElement).textContent || '').toLowerCase().slice(0, 100);
+            if (role === 'searchbox' && /search/.test(lower) && isInteractable(el)) return el;
+            if (role === 'combobox' && /search|from|to|city|select/.test(lower) && isInteractable(el)) return el;
+            if (role === 'button' && !/input|field|box/.test(lower) && text && lower.split(/\s+/).some(w => text.includes(w)) && isInteractable(el)) return el;
+            if (role === 'textbox' && preferInputs && isInteractable(el)) {
+                const label = (el.getAttribute('aria-label') || (el as HTMLElement).textContent || '').toLowerCase();
+                if (lower.split(/\s+/).some(w => w.length > 2 && label.includes(w))) return el;
+            }
+        }
+
+        // 8. "first video" / "first result" / "first link" / "first item" — generic approach
+        if (/^(first|1st|top)\s+(video|result|link|item|product|post)/i.test(lower)) {
+            // Try to find the first meaningful link inside common list containers
+            const containers = document.querySelectorAll('main, [role="main"], #content, #results, .results, article, section');
+            for (const container of Array.from(containers)) {
+                const links = container.querySelectorAll('a[href]');
+                for (const link of Array.from(links)) {
+                    if (!isInteractable(link)) continue;
+                    const rect = link.getBoundingClientRect();
+                    // Ignore tiny links (icons, nav links)
+                    if (rect.width < 50 || rect.height < 20) continue;
+                    // Ignore header/nav links
+                    if (link.closest('nav, header, footer')) continue;
+                    return link;
+                }
+            }
+            // Fallback: just find the first large interactable link on the page
+            const allLinks = document.querySelectorAll('a[href]');
+            for (const link of Array.from(allLinks)) {
+                if (!isInteractable(link)) continue;
+                if (link.closest('nav, header, footer, aside')) continue;
+                const rect = link.getBoundingClientRect();
+                if (rect.width > 100 && rect.height > 30 && rect.top > 100) return link;
+            }
+        }
+
+        // 9. Generic keyword-based fallback selectors
         const fallbackMapping: Record<string, string[]> = {
-            'search box': ['input[aria-label*="Search" i]', 'input[type="search"]', 'input[placeholder*="Search" i]', 'input[name*="search" i]'],
-            'search button': ['button[aria-label*="Search" i]', 'button[type="submit"]', 'input[type="submit"][value*="Search" i]'],
-            'submit button': ['button[type="submit"]', 'input[type="submit"]', 'button:has-text("Submit")'],
-            'login button': ['button[type="submit"]', 'button:has-text("Log in")', 'button:has-text("Sign in")'],
-            'close button': ['button[aria-label*="Close" i]', 'button.close', '[data-dismiss="modal"]']
+            'search': ['input[type="search"]', 'input[aria-label*="Search" i]', 'input[placeholder*="Search" i]', 'input[name*="search" i]', 'textarea[aria-label*="Search" i]', '[role="searchbox"]', '[contenteditable="true"]'],
+            'submit': ['button[type="submit"]', 'input[type="submit"]'],
+            'login': ['button[type="submit"]', 'input[type="submit"]'],
+            'close': ['button[aria-label*="Close" i]', 'button.close', '[data-dismiss="modal"]'],
+            'date': ['input[type="date"]', 'input[aria-label*="date" i]', 'input[placeholder*="date" i]'],
+            'email': ['input[type="email"]', 'input[name*="email" i]', 'input[placeholder*="email" i]'],
+            'password': ['input[type="password"]', 'input[name*="password" i]'],
         };
-        
-        const entries = Object.entries(fallbackMapping).sort((a, b) => b[0].length - a[0].length);
-        for (const [key, selectors] of entries) {
-            if (lower.includes(key)) {
+
+        for (const [keyword, selectors] of Object.entries(fallbackMapping)) {
+            if (lower.includes(keyword)) {
                 for (const sel of selectors) {
                     const el = queryDeep(sel);
-                    if (!isInteractable(el)) continue;
-                    if (preferInputs && (el as HTMLElement).tagName.toLowerCase() !== 'input' && (el as HTMLElement).tagName.toLowerCase() !== 'textarea') continue;
-                    return el!;
+                    if (isInteractable(el)) return el!;
                 }
             }
         }
-        
+
         return null;
     };
 
@@ -542,19 +594,105 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
     };
 
     const findByProximity = (desc: string): Element | null => {
-        const labels = Array.from(document.querySelectorAll('label,span,div,button,a')).filter(el => (el.textContent || '').toLowerCase().includes(desc.toLowerCase()));
+        const labels = Array.from(document.querySelectorAll('label,span,div,button,a,p,h1,h2,h3,h4,h5,h6')).filter(el => {
+            const text = (el.textContent || '').toLowerCase();
+            return text.includes(desc.toLowerCase()) && text.length < 200;
+        });
         for (const label of labels) {
             const forAttr = (label as HTMLElement).getAttribute('for');
             if (forAttr) {
                 const input = document.getElementById(forAttr);
                 if (isInteractable(input)) return input!;
             }
-            const nearby = (label.parentElement || document.body).querySelector('input,button,select,textarea');
+            // Check nearby inputs (sibling, parent's child)
+            const nearby = (label.parentElement || document.body).querySelector('input,button,select,textarea,[contenteditable="true"]');
             if (isInteractable(nearby)) return nearby!;
+            // Check parent for clickable element
+            if (label instanceof HTMLElement && label.tagName.match(/^(BUTTON|A)$/i) && isInteractable(label)) return label;
         }
         return null;
     };
 
+    /**
+     * Generate alternative descriptions to try when the primary one fails.
+     */
+    const getAlternativeDescriptions = (desc: string): string[] => {
+        const lower = desc.toLowerCase();
+        const alts: string[] = [];
+
+        if (/search\s*box/.test(lower)) {
+            alts.push('search input', 'search field', 'search bar', 'search', 'prompt textarea', 'message input', 'text input', 'query input');
+        } else if (/search\s*button/.test(lower)) {
+            alts.push('search icon', 'search submit', 'submit button', 'go button');
+        } else if (/first\s*(video|result|link)/.test(lower)) {
+            alts.push('first item', 'first post', 'first card', 'top result');
+        } else if (/message|prompt|chat/.test(lower)) {
+            alts.push('search box', 'text input', 'prompt textarea', 'message field', 'chat input');
+        }
+
+        // Generic alternative: try individual words
+        const words = lower.split(/\s+/).filter(w => w.length > 3);
+        for (const w of words) {
+            if (!alts.includes(w)) alts.push(w);
+        }
+
+        return alts;
+    };
+
+    const finderCache = new Map<string, string>();
+
+    const findElementByDescription = (desc: string): string | null => {
+        const cached = finderCache.get(desc);
+        if (cached && queryDeep(cached)) return cached;
+
+        const strategies = [findBySemantic, findByProximity, findByText];
+
+        // Try primary description with all strategies
+        for (const strat of strategies) {
+            const el = strat(desc);
+            if (el && isInteractable(el)) {
+                const selector = getUniqueSelector(el!);
+                if (selector) {
+                    finderCache.set(desc, selector);
+                    return selector;
+                }
+            }
+        }
+
+        // Try alternative descriptions
+        const alternatives = getAlternativeDescriptions(desc);
+        for (const alt of alternatives) {
+            for (const strat of strategies) {
+                const el = strat(alt);
+                if (el && isInteractable(el)) {
+                    const selector = getUniqueSelector(el!);
+                    if (selector) {
+                        finderCache.set(desc, selector);
+                        return selector;
+                    }
+                }
+            }
+        }
+
+        // Last resort: if looking for an input-like element, find ANY visible input/textarea on the page
+        if (/(box|input|field|bar|text|area|prompt|message|chat|search)/.test(desc.toLowerCase())) {
+            const anyInput = document.querySelectorAll('input:not([type="hidden"]), textarea, [contenteditable="true"], [role="textbox"]');
+            for (const el of Array.from(anyInput)) {
+                if (isInteractable(el)) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width > 50 && rect.height > 15) {
+                        const selector = getUniqueSelector(el);
+                        if (selector) {
+                            finderCache.set(desc, selector);
+                            return selector;
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    };
     // Self-healing selector system - fuzzy fallback strategies
     const findByPartialId = (selector: string): Element | null => {
         const idMatch = selector.match(/#([a-zA-Z0-9_-]+)/);
@@ -645,29 +783,6 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         return null;
     };
 
-    const finderCache = new Map<string, string>();
-    const findElementByDescription = (desc: string): string | null => {
-        const cached = finderCache.get(desc);
-        if (cached && queryDeep(cached)) return cached;
-        const strategies = [findBySemantic, findByProximity, findByText];
-        const preferInputs = /(box|input|field|bar)/.test(desc.toLowerCase());
-        for (const strat of strategies) {
-            const el = strat(desc);
-            if (isInteractable(el)) {
-                if (preferInputs) {
-                    const tag = (el as HTMLElement).tagName.toLowerCase();
-                    if (tag !== 'input' && tag !== 'textarea') continue;
-                }
-                const selector = getUniqueSelector(el!);
-                if (selector) {
-                    finderCache.set(desc, selector);
-                    return selector;
-                }
-            }
-        }
-        return null;
-    };
-
     // Create a simple unique selector for caching
     const getUniqueSelector = (el: Element): string | null => {
         if (el.id) return `#${CSS.escape(el.id)}`;
@@ -680,16 +795,16 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
         if (cls) return `${el.tagName.toLowerCase()}.${cls}`;
         return null;
     };
-    
+
     // Enhanced form field detection
     const findByFormContext = (desc: string): Element | null => {
         const lower = desc.toLowerCase();
-        
+
         // Find labels containing description
-        const labels = Array.from(document.querySelectorAll('label')).filter(el => 
+        const labels = Array.from(document.querySelectorAll('label')).filter(el =>
             (el.textContent || '').toLowerCase().includes(lower)
         );
-        
+
         for (const label of labels) {
             // Check for label[for] association
             const forAttr = label.getAttribute('for');
@@ -697,12 +812,12 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 const input = document.getElementById(forAttr);
                 if (isInteractable(input)) return input!;
             }
-            
+
             // Check for nested input
             const nested = label.querySelector('input, select, textarea');
             if (isInteractable(nested)) return nested!;
         }
-        
+
         // Check for placeholder match
         const inputs = Array.from(document.querySelectorAll('input, select, textarea'));
         for (const input of inputs) {
@@ -711,7 +826,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 return input;
             }
         }
-        
+
         // Check for aria-describedby
         for (const input of inputs) {
             const describedBy = (input as HTMLElement).getAttribute('aria-describedby');
@@ -722,15 +837,21 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 }
             }
         }
-        
+
         return null;
     };
-    
+
     // Select dropdown option by value or text
-    const selectOption = async (selector: string, value: string) => {
-        const el = queryDeep(selector) as HTMLSelectElement | null;
+    const selectOption = async (target: string | Element, value: string) => {
+        let el: HTMLSelectElement | null = null;
+        if (typeof target === 'string') {
+            el = queryDeep(target) as HTMLSelectElement | null;
+        } else {
+            el = target as HTMLSelectElement;
+        }
+
         if (!el) throw new Error('Select element not found');
-        
+
         // Try by value first
         for (let i = 0; i < el.options.length; i++) {
             if (el.options[i].value === value) {
@@ -739,7 +860,7 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 return true;
             }
         }
-        
+
         // Try by text
         for (let i = 0; i < el.options.length; i++) {
             if (el.options[i].text.toLowerCase().includes(value.toLowerCase())) {
@@ -748,30 +869,69 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 return true;
             }
         }
-        
+
         throw new Error(`Option "${value}" not found in select`);
     };
-    
+
     // File upload simulation (limited in extensions)
     const uploadFile = async (selector: string, fileName: string) => {
         const el = queryDeep(selector) as HTMLInputElement | null;
         if (!el || el.type !== 'file') throw new Error('File input not found');
-        
+
         // Note: Cannot programmatically set files due to security restrictions
         // This will highlight the element for user to manually select file
         el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         el.focus();
-        
+
         // Store filename hint for user
         const hint = document.createElement('div');
         hint.textContent = `Please select: ${fileName}`;
         hint.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#ff9800;color:#fff;padding:12px 24px;border-radius:4px;z-index:999999;font-size:14px;';
         document.body.appendChild(hint);
-        
+
         await new Promise(resolve => setTimeout(resolve, 5000));
-        hint.remove();
-        
         return true;
+    };
+
+    const getLabel = (el: HTMLElement): string => {
+        const labelledBy = el.getAttribute('aria-labelledby');
+        if (labelledBy) {
+            const labelEl = document.getElementById(labelledBy);
+            if (labelEl) return labelEl.textContent || '';
+        }
+        if (el.id) {
+            const label = document.querySelector(`label[for="${el.id}"]`);
+            if (label) return label.textContent || '';
+        }
+        const parentLabel = el.closest('label');
+        if (parentLabel) return parentLabel.textContent || '';
+        const prev = el.previousElementSibling;
+        if (prev && (prev.tagName === 'SPAN' || prev.tagName === 'LABEL')) return prev.textContent || '';
+        return '';
+    };
+
+    const getSurroundingText = (el: HTMLElement): string => {
+        const textParts: string[] = [];
+        // Look at previous siblings
+        let prev = el.previousElementSibling;
+        let limit = 2;
+        while (prev && limit > 0) {
+            const txt = (prev.textContent || '').trim();
+            if (txt) textParts.push(txt);
+            prev = prev.previousElementSibling;
+            limit--;
+        }
+        // Look at parent's header/text
+        const parent = el.parentElement;
+        if (parent) {
+            const parentText = Array.from(parent.childNodes)
+                .filter(n => n.nodeType === Node.TEXT_NODE)
+                .map(n => n.textContent?.trim())
+                .filter(Boolean)
+                .join(' ');
+            if (parentText) textParts.push(parentText);
+        }
+        return textParts.join(' ').slice(0, 200);
     };
 
     chrome.runtime.onMessage.addListener((raw: BusRequest, _sender, sendResponse) => {
@@ -780,7 +940,16 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
 
         try {
             if (msgType === 'ANALYZE_PAGE') {
-                respond(true, { url: location.href, title: document.title });
+                const buttons = document.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]').length;
+                const links = document.querySelectorAll('a[href]').length;
+                const inputs = document.querySelectorAll('input:not([type="hidden"]), textarea, select, [contenteditable="true"]').length;
+                const images = document.querySelectorAll('img[alt]').length;
+                respond(true, {
+                    url: location.href,
+                    title: document.title,
+                    stats: { buttons, links, inputs, images },
+                    topHeading: document.querySelector('h1')?.innerText || 'None'
+                });
                 return true;
             }
             if (msgType === 'CLICK') {
@@ -811,6 +980,80 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 respond(true, { ready: true, url: location.href });
                 return true;
             }
+            if (msgType === 'SCROLL') {
+                const direction = String((payload as any)?.direction || 'down').toLowerCase();
+                const amount = direction === 'up' ? -600 : 600;
+                window.scrollBy({ top: amount, behavior: 'smooth' });
+                respond(true, { scrolled: direction, amount });
+                return true;
+            }
+            if (msgType === 'PRESS_KEY') {
+                const key = String((payload as any)?.key || 'Enter');
+                const selector = (payload as any)?.selector;
+                let targetEl: Element | null = selector ? (queryDeep(selector) || tryFuzzySelectors(selector)) : document.activeElement;
+                if (!targetEl) targetEl = document.body;
+
+                // Include keyCode and which — many sites (YouTube, Google) check these legacy props
+                const keyCode = key === 'Enter' ? 13 : key === 'Tab' ? 9 : key === 'Escape' ? 27 : key.charCodeAt(0);
+                const opts: KeyboardEventInit & { keyCode?: number; which?: number; charCode?: number } = {
+                    key,
+                    code: key === 'Enter' ? 'Enter' : key === 'Tab' ? 'Tab' : `Key${key.toUpperCase()}`,
+                    keyCode,
+                    which: keyCode,
+                    charCode: key === 'Enter' ? 13 : 0,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                };
+
+                targetEl.dispatchEvent(new KeyboardEvent('keydown', opts));
+                targetEl.dispatchEvent(new KeyboardEvent('keypress', opts));
+                targetEl.dispatchEvent(new KeyboardEvent('keyup', opts));
+
+                let submitted = false;
+
+                if (key === 'Enter') {
+                    // Strategy 1: Try form submission
+                    if (targetEl instanceof HTMLInputElement || targetEl instanceof HTMLTextAreaElement) {
+                        const form = targetEl.closest('form');
+                        if (form) {
+                            try {
+                                form.requestSubmit();
+                                submitted = true;
+                            } catch {
+                                try {
+                                    form.submit();
+                                    submitted = true;
+                                } catch { /* ignore */ }
+                            }
+                        }
+                    }
+
+                    // Strategy 2: Click nearby search/submit buttons
+                    if (!submitted) {
+                        const searchBtnSelectors = [
+                            'button[aria-label*="Search" i]',  // Generic
+                            'button[type="submit"]',           // Generic forms
+                            'input[type="submit"]',            // Generic forms
+                            'button.search-button',            // Common pattern
+                        ];
+                        for (const btnSel of searchBtnSelectors) {
+                            try {
+                                const btn = queryDeep(btnSel) || tryFuzzySelectors(btnSel);
+                                if (btn && isInteractable(btn)) {
+                                    (btn as HTMLElement).click();
+                                    submitted = true;
+                                    console.log(`[WebPilot] Enter fallback: clicked ${btnSel}`);
+                                    break;
+                                }
+                            } catch { /* ignore */ }
+                        }
+                    }
+                }
+
+                respond(true, { pressed: key, submitted });
+                return true;
+            }
             if (msgType === 'FIND') {
                 const sel = findElementByDescription(String((payload as any).description || ''));
                 if (!sel) { respond(false, undefined, 'Not found'); return true; }
@@ -836,38 +1079,38 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 respond(true, { selector: sel });
                 return true;
             }
-            
+
             // EXTRACT_CONTENT: Extract readable page content for summarization
             if (msgType === 'EXTRACT_CONTENT') {
                 try {
                     const title = document.title;
                     const url = location.href;
-                    
+
                     // Extract main text content
                     const mainContentSelectors = ['article', 'main', '[role="main"]', '.content', '.post', '.article'];
                     let mainElement: Element | null = null;
-                    
+
                     for (const selector of mainContentSelectors) {
                         mainElement = document.querySelector(selector);
                         if (mainElement) break;
                     }
-                    
+
                     const textSource = mainElement || document.body;
-                    const mainText = textSource.innerText || textSource.textContent || '';
-                    
+                    const mainText = (textSource as HTMLElement).innerText || textSource.textContent || '';
+
                     // Extract headings
                     const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4'))
                         .map(h => h.textContent?.trim())
                         .filter(Boolean);
-                    
+
                     // Extract key points (list items)
                     const keyPoints = Array.from(document.querySelectorAll('article li, main li, .content li'))
                         .slice(0, 10)
                         .map(li => li.textContent?.trim())
                         .filter(Boolean);
-                    
+
                     const wordCount = mainText.split(/\s+/).length;
-                    
+
                     respond(true, {
                         title,
                         url,
@@ -881,27 +1124,326 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                 }
                 return true;
             }
-            
+
+            // AUTOFILL_PROFILE: Intelligent profile autofill
+            if (msgType === 'AUTOFILL_PROFILE') {
+                const innerAutofill = async () => {
+                    const { profileData, categories } = payload as any;
+                    const inputs = document.querySelectorAll('input:not([type="hidden"]), textarea, select');
+                    const filledFields: string[] = [];
+                    const skippedFields: string[] = [];
+                    const unmatchedFields: string[] = [];
+                    const startTime = performance.now();
+
+                    const FIELD_MAPPINGS: Record<string, string[]> = {
+                        full_name: ['full name', 'fullname', 'name', 'display name', 'your name'],
+                        first_name: ['first name', 'given name', 'fname', 'first'],
+                        last_name: ['last name', 'surname', 'family name', 'lname', 'last'],
+                        date_of_birth: ['dob', 'date of birth', 'birthdate', 'born on'],
+                        gender: ['gender', 'sex'],
+                        email: ['email', 'e-mail', 'mail address', 'login'],
+                        phone_number: ['phone', 'mobile', 'cell', 'telephone', 'contact number', 'phone_number'],
+                        alternate_phone: ['alt phone', 'alternate phone', 'emergency contact'],
+                        address_line1: ['address 1', 'address line 1', 'street', 'addr1', 'address', 'residential address'],
+                        address_line2: ['address 2', 'address line 2', 'suite', 'apartment', 'addr2', 'flat', 'unit', 'building', 'floor', 'wing', 'house number', 'flat number'],
+                        city: ['city', 'town', 'location', 'district'],
+                        state: ['state', 'province', 'region', 'territory', 'state/province'],
+                        country: ['country', 'nation'],
+                        postal_code: ['zip', 'postal', 'postcode', 'pincode', 'zip code', 'pin code', 'zipcode'],
+                        nationality: ['nationality', 'citizen'],
+                        linkedin: ['linkedin', 'linkedin profile'],
+                        github: ['github', 'github profile'],
+                        resume_link: ['resume', 'cv', 'portfolio'],
+                    };
+
+                    // Name splitting logic: if first/last name are missing but full name is present, split it.
+                    if (profileData.fields.full_name && (!profileData.fields.first_name || !profileData.fields.last_name)) {
+                        const fullNameValue = profileData.fields.full_name.value || '';
+                        const parts = fullNameValue.split(/\s+/).filter(Boolean);
+                        if (parts.length >= 2) {
+                            if (!profileData.fields.first_name) {
+                                profileData.fields.first_name = { value: parts[0], category: 'basic' };
+                            }
+                            if (!profileData.fields.last_name) {
+                                profileData.fields.last_name = { value: parts.slice(1).join(' '), category: 'basic' };
+                            }
+                        } else if (parts.length === 1 && !profileData.fields.first_name) {
+                            profileData.fields.first_name = { value: parts[0], category: 'basic' };
+                        }
+                    }
+
+                    const getDeepLabel = (el: HTMLElement): string => {
+                        // 1. Standard aria-labelledby support
+                        const labelledBy = el.getAttribute('aria-labelledby');
+                        if (labelledBy) {
+                            const labelEl = document.getElementById(labelledBy);
+                            if (labelEl) return labelEl.textContent || '';
+                        }
+
+                        // 2. Standard <label for="...">
+                        if (el.id) {
+                            const label = document.querySelector(`label[for="${el.id}"]`);
+                            if (label) return label.textContent || '';
+                        }
+
+                        // 3. Nested label
+                        const parentLabel = el.closest('label');
+                        if (parentLabel) return parentLabel.textContent || '';
+
+                        // 4. Proximity & Container Matching (Crucial for Google Forms / dynamic sites)
+                        // Look at the text content of the immediate container or parent container
+                        let current: HTMLElement | null = el;
+                        for (let i = 0; i < 3; i++) {
+                            if (!current) break;
+                            const containerText = current.previousElementSibling?.textContent ||
+                                current.parentElement?.previousElementSibling?.textContent ||
+                                current.closest('[role="listitem"]')?.querySelector('div')?.textContent ||
+                                '';
+                            if (containerText.trim()) return containerText;
+                            current = current.parentElement;
+                        }
+
+                        // 5. Placeholder fallback
+                        return (el as any).placeholder || el.getAttribute('aria-label') || '';
+                    };
+
+                    const scanAndFill = async () => {
+                        const inputs = document.querySelectorAll('input:not([type="hidden"]), textarea, select');
+                        let passFilledCount = 0;
+
+                        for (const input of Array.from(inputs)) {
+                            const htmlEl = input as HTMLElement;
+                            if (!isInteractable(htmlEl)) continue;
+
+                            // Skip already filled fields to avoid loops/waste
+                            if ((htmlEl as any).value && (htmlEl as any).value.length > 0 && htmlEl.style.outline === '2px solid rgb(0, 210, 160)') continue;
+
+                            const label = getDeepLabel(htmlEl);
+                            const signals = [
+                                (htmlEl as any).name,
+                                htmlEl.id,
+                                (htmlEl as any).placeholder,
+                                label,
+                                htmlEl.getAttribute('aria-label')
+                            ].map(s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim());
+
+                            let matchedKey: string | null = null;
+                            for (const [profileKey, keywords] of Object.entries(FIELD_MAPPINGS)) {
+                                if (!profileData.fields[profileKey]) continue;
+
+                                const signalMatch = signals.some(signal => {
+                                    if (!signal) return false;
+                                    // Exact match is always preferred
+                                    if (keywords.includes(signal)) return true;
+
+                                    // Special case: avoid 'full name' matching 'first name' or 'last name' fields
+                                    if (profileKey === 'full_name' && (signal.includes('first') || signal.includes('last'))) return false;
+
+                                    return keywords.some(k => {
+                                        if (k.length > 3 && signal.includes(k)) return true;
+                                        return false;
+                                    });
+                                });
+
+                                if (signalMatch) {
+                                    matchedKey = profileKey;
+                                    break;
+                                }
+                            }
+
+                            if (matchedKey) {
+                                const field = profileData.fields[matchedKey];
+                                const shouldFill = categories.all ||
+                                    (field.category === 'basic' && categories.basic) ||
+                                    (field.category === 'contact' && categories.contact) ||
+                                    (field.category === 'address' && categories.address) ||
+                                    (field.category === 'custom' && categories.all);
+
+                                if (shouldFill) {
+                                    try {
+                                        htmlEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        await new Promise(r => setTimeout(r, 400));
+
+                                        if (htmlEl.tagName === 'SELECT') {
+                                            await selectOption(htmlEl, field.value);
+                                        } else {
+                                            await typeText(htmlEl, field.value);
+                                        }
+
+                                        htmlEl.style.outline = '2px solid #00d2a0';
+                                        htmlEl.style.boxShadow = '0 0 8px rgba(0, 210, 160, 0.4)';
+                                        filledFields.push(`${matchedKey} filled`);
+                                        passFilledCount++;
+                                        await new Promise(r => setTimeout(r, 100));
+                                    } catch (e) {
+                                        skippedFields.push(`${matchedKey} (error)`);
+                                    }
+                                }
+                            }
+                        }
+                        return passFilledCount;
+                    };
+
+                    // Execute multiple scan passes with scrolling to handle lazy loading
+                    await scanAndFill();
+
+                    // Scroll a bit and scan again in case of lazy sections
+                    window.scrollBy({ top: 500, behavior: 'smooth' });
+                    await new Promise(r => setTimeout(r, 800));
+                    await scanAndFill();
+
+                    return {
+                        filledCount: filledFields.length,
+                        skippedCount: skippedFields.length,
+                        unmatchedCount: 0,
+                        duration: Math.round(performance.now() - startTime),
+                        logs: { filledFields, skippedFields }
+                    };
+                };
+
+                innerAutofill().then(res => respond(true, res)).catch(err => respond(false, undefined, String(err)));
+                return true;
+            }
+
+            // CAPTURE_PROFILE: Scan page and save current values
+            if (msgType === 'CAPTURE_PROFILE') {
+                const inputs = document.querySelectorAll('input:not([type="hidden"]), textarea, select');
+                const capturedData: Record<string, string> = {};
+
+                const FIELD_MAPPINGS: Record<string, string[]> = {
+                    full_name: ['full name', 'fullname', 'name', 'display name', 'your name'],
+                    first_name: ['first name', 'given name', 'fname', 'first'],
+                    last_name: ['last name', 'surname', 'family name', 'lname', 'last'],
+                    date_of_birth: ['dob', 'date of birth', 'birthdate', 'born on'],
+                    gender: ['gender', 'sex'],
+                    email: ['email', 'e-mail', 'mail address', 'login'],
+                    phone_number: ['phone', 'mobile', 'cell', 'telephone', 'contact number', 'phone_number'],
+                    address_line1: ['address 1', 'address line 1', 'street', 'addr1', 'address'],
+                    city: ['city', 'town', 'location'],
+                    state: ['state', 'province', 'region', 'territory'],
+                    country: ['country', 'nation'],
+                    postal_code: ['zip', 'postal', 'postcode', 'pincode', 'zip code'],
+                    linkedin: ['linkedin'],
+                    github: ['github'],
+                    resume_link: ['resume'],
+                };
+
+                for (const input of Array.from(inputs)) {
+                    const htmlEl = input as any;
+                    const value = (htmlEl.value || '').trim();
+                    if (!value) continue;
+
+                    const signals = [
+                        htmlEl.name,
+                        htmlEl.id,
+                        htmlEl.placeholder,
+                        getLabel(htmlEl),
+                        htmlEl.getAttribute('aria-label')
+                    ].map(s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim());
+
+                    for (const [profileKey, keywords] of Object.entries(FIELD_MAPPINGS)) {
+                        if (capturedData[profileKey]) continue; // Already found a value for this
+                        for (const signal of signals) {
+                            if (!signal) continue;
+                            if (keywords.some(k => signal === k || signal.includes(k) || k.includes(signal))) {
+                                capturedData[profileKey] = value;
+                                htmlEl.style.outline = '2px solid #4f46e5';
+                                break;
+                            }
+                        }
+                        if (capturedData[profileKey]) break;
+                    }
+                }
+
+                respond(true, { capturedFields: capturedData, count: Object.keys(capturedData).length });
+                return true;
+            }
+
+            // GET_FORM_SNAPSHOT: Deep scan of all inputs for engine analysis
+            if (msgType === 'GET_FORM_SNAPSHOT') {
+                const snapshot: any[] = [];
+                const inputs = document.querySelectorAll('input:not([type="hidden"]), textarea, select');
+
+                inputs.forEach((el: any) => {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        const elementId = `prism-${Math.random().toString(36).slice(2, 9)}`;
+                        el.dataset.prismId = elementId; // Mark it for later filling
+
+                        snapshot.push({
+                            elementId,
+                            tag: el.tagName.toLowerCase(),
+                            type: el.type || '',
+                            name: el.name || '',
+                            id: el.id || '',
+                            placeholder: el.placeholder || '',
+                            label: getLabel(el),
+                            surroundingText: getSurroundingText(el),
+                            ariaLabel: el.getAttribute('aria-label') || '',
+                            required: el.required || false,
+                            value: el.value || ''
+                        });
+                    }
+                });
+
+                respond(true, snapshot);
+                return true;
+            }
+
+            // SMART_FILL: Fills fields based on a mapping provided by the backend
+            if (msgType === 'SMART_FILL') {
+                const innerSmartFill = async () => {
+                    const mapping = (payload as any).mapping || {};
+                    let filledCount = 0;
+
+                    for (const [prismId, value] of Object.entries(mapping)) {
+                        const el = document.querySelector(`[data-prism-id="${prismId}"]`) as any;
+                        if (el) {
+                            try {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                if (el.tagName === 'SELECT') {
+                                    const options = Array.from(el.options) as HTMLOptionElement[];
+                                    const bestOpt = options.find(opt =>
+                                        opt.value === value ||
+                                        opt.text.toLowerCase().includes(String(value).toLowerCase())
+                                    );
+                                    if (bestOpt) el.value = bestOpt.value;
+                                } else {
+                                    await typeText(el, String(value));
+                                }
+                                el.style.outline = '2px solid #00d2a0';
+                                filledCount++;
+                            } catch (e) {
+                                console.error(`Failed to fill ${prismId}`, e);
+                            }
+                        }
+                    }
+                    return { filledCount };
+                };
+
+                innerSmartFill().then(res => respond(true, res)).catch(err => respond(false, undefined, String(err)));
+                return true;
+            }
             // EXTRACT_DATA: Extract structured data based on targets
             if (msgType === 'EXTRACT_DATA') {
                 try {
                     const targets = (payload as any).targets || [];
                     const items: Array<Record<string, any>> = [];
                     const seenItems = new Set<string>();
-                    
+
                     // For each target, find matching elements
                     for (const target of targets) {
                         const description = target.description;
                         const selectors = target.selectors || [];
                         const dataType = target.dataType || 'text';
-                        
+
                         for (const selector of selectors) {
                             try {
                                 const elements = document.querySelectorAll(selector);
-                                
+
                                 for (const el of Array.from(elements)) {
                                     let value = '';
-                                    
+
                                     // Extract value based on data type
                                     if (dataType === 'url' && el instanceof HTMLAnchorElement) {
                                         value = el.href;
@@ -909,37 +1451,37 @@ import { enableStealthMode, needsStealthMode } from './shared/stealth';
                                         value = el.href.replace('mailto:', '');
                                     } else {
                                         value = (el.textContent || '').trim();
-                                        
+
                                         // Clean up price values
                                         if (dataType === 'price') {
                                             value = value.replace(/[^\d.,]/g, '');
                                         }
                                     }
-                                    
+
                                     if (!value) continue;
-                                    
+
                                     // Create unique key to avoid duplicates
                                     const itemKey = `${description}:${value}`;
                                     if (seenItems.has(itemKey)) continue;
                                     seenItems.add(itemKey);
-                                    
+
                                     items.push({
                                         [description]: value
                                     });
-                                    
+
                                     // Limit results
                                     if (items.length >= 200) break;
                                 }
                             } catch (e) {
                                 console.error(`Selector failed: ${selector}`, e);
                             }
-                            
+
                             if (items.length >= 200) break;
                         }
-                        
+
                         if (items.length >= 200) break;
                     }
-                    
+
                     respond(true, {
                         items,
                         count: items.length,

@@ -5,7 +5,7 @@ const manifest: ManifestV3Export = {
 	name: 'WebPilot',
 	description: 'Agentic Task Solver for multi-turn web automation',
 	version: '0.0.1',
-	permissions: ['storage', 'scripting', 'activeTab', 'sidePanel', 'tabs', 'automation'],
+	permissions: ['storage', 'scripting', 'activeTab', 'sidePanel', 'tabs', 'alarms'],
 	host_permissions: ['<all_urls>'],
 	action: {
 		default_title: 'WebPilot',

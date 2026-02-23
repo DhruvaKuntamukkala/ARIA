@@ -1,53 +1,98 @@
-import type { TaskHistoryEntry, HistoryIndex, TaskStep } from './types';
+/**
+ * Chrome Storage Helpers
+ *
+ * Manages persisted configuration, task history, and agent loop settings.
+ * All data is stored in chrome.storage.local.
+ */
+
+import type {
+	LlmConfig,
+	AgentLoopConfig,
+	TaskHistoryEntry,
+	HistoryIndex,
+	TaskStep,
+	DetectionStrategy,
+} from './types';
 import { generateTaskFingerprint, calculateConfidence, shouldPrunePattern, generateUUID } from './taskMatcher';
 
-export type DetectionStrategy = 'dom' | 'a11y' | 'vision';
-
-export type LlmConfig = {
-	mode: 'heuristic' | 'llm';
-	baseUrl?: string;
-	apiKey?: string;
-    model?: string;
-	agentLoop?: boolean;
-	maxSteps?: number;
-	detectionStrategy?: DetectionStrategy;
-	useVisionFallback?: boolean;
-};
-
-const LLM_KEY = 'webpilot_llm_config';
+// ── LLM Config ──────────────────────────────────────────────────────
+export async function loadLlmConfig(): Promise<LlmConfig> {
+	try {
+		const result = await chrome.storage.local.get('llm_config');
+		return result.llm_config || { mode: 'heuristic', provider: 'openrouter' };
+	} catch {
+		return { mode: 'heuristic', provider: 'openrouter' };
+	}
+}
 
 export async function saveLlmConfig(config: LlmConfig): Promise<void> {
-	await chrome.storage.local.set({ [LLM_KEY]: config });
+	await chrome.storage.local.set({ llm_config: config });
 }
 
-export async function loadLlmConfig(): Promise<LlmConfig> {
-	const obj = await chrome.storage.local.get(LLM_KEY);
-	return (obj[LLM_KEY] as LlmConfig) || { mode: 'heuristic' };
+// ── Agent Loop Config ───────────────────────────────────────────────
+export async function loadAgentLoopConfig(): Promise<AgentLoopConfig> {
+	try {
+		const result = await chrome.storage.local.get('agent_loop');
+		return result.agent_loop || { enabled: false, maxIterations: 20 };
+	} catch {
+		return { enabled: false, maxIterations: 20 };
+	}
 }
-
-// Agent loop settings
-export type AgentLoopConfig = {
-	enabled: boolean;
-	maxIterations: number;
-};
-
-const AGENT_KEY = 'webpilot_agent_loop_config';
 
 export async function saveAgentLoopConfig(config: AgentLoopConfig): Promise<void> {
-	await chrome.storage.local.set({ [AGENT_KEY]: config });
+	await chrome.storage.local.set({ agent_loop: config });
 }
 
-export async function loadAgentLoopConfig(): Promise<AgentLoopConfig> {
-	const obj = await chrome.storage.local.get(AGENT_KEY);
-	return (obj[AGENT_KEY] as AgentLoopConfig) || { enabled: false, maxIterations: 20 };
+// ── Task History ────────────────────────────────────────────────────
+const HISTORY_PREFIX = 'th_';
+const HISTORY_INDEX_KEY = 'th_index';
+const MAX_ENTRIES_PER_DOMAIN = 50;
+const MAX_TOTAL_ENTRIES = 500;
+
+/** Load history index */
+async function loadHistoryIndex(): Promise<HistoryIndex> {
+	try {
+		const result = await chrome.storage.local.get(HISTORY_INDEX_KEY);
+		return result[HISTORY_INDEX_KEY] || {
+			version: 1,
+			domains: {},
+			totalEntries: 0,
+			lastUpdated: Date.now(),
+		};
+	} catch {
+		return { version: 1, domains: {}, totalEntries: 0, lastUpdated: Date.now() };
+	}
 }
 
-// Task History Storage
-const HISTORY_INDEX_KEY = 'taskHistory_index';
+/** Save history index */
+async function saveHistoryIndex(index: HistoryIndex): Promise<void> {
+	await chrome.storage.local.set({ [HISTORY_INDEX_KEY]: index });
+}
 
-/**
- * Save task history entry
- */
+/** Hash a domain name */
+function hashDomain(domain: string): string {
+	let hash = 0;
+	for (let i = 0; i < domain.length; i++) {
+		const char = domain.charCodeAt(i);
+		hash = ((hash << 5) - hash) + char;
+		hash |= 0;
+	}
+	return `d${Math.abs(hash).toString(36)}`;
+}
+
+/** Load task history for a specific domain */
+export async function loadTaskHistory(domain: string): Promise<TaskHistoryEntry[]> {
+	const domainHash = hashDomain(domain);
+	const storageKey = `${HISTORY_PREFIX}${domainHash}`;
+	try {
+		const result = await chrome.storage.local.get(storageKey);
+		return result[storageKey] || [];
+	} catch {
+		return [];
+	}
+}
+
+/** Save a task to history */
 export async function saveTaskHistory(
 	taskDescription: string,
 	domain: string,
@@ -56,39 +101,43 @@ export async function saveTaskHistory(
 	selectors: Record<string, string>,
 	success: boolean
 ): Promise<void> {
-	const fingerprint = await generateTaskFingerprint(taskDescription, domain);
-	const storageKey = `taskHistory_${fingerprint}`;
-	const domainHash = await hashString(domain);
-	
-	// Check if entry exists
-	const existing = await chrome.storage.local.get(storageKey);
-	
-	if (existing[storageKey]) {
+	const domainHash = hashDomain(domain);
+	const storageKey = `${HISTORY_PREFIX}${domainHash}`;
+	const index = await loadHistoryIndex();
+
+	// Load existing entries for this domain
+	const existing = await loadTaskHistory(domain);
+
+	// Generate fingerprint for task matching
+	const fingerprint = generateTaskFingerprint(taskDescription, domain);
+
+	// Check if a similar entry already exists
+	const existingIdx = existing.findIndex(e => e.normalizedTask === fingerprint.normalizedTask);
+
+	if (existingIdx >= 0) {
 		// Update existing entry
-		const entry: TaskHistoryEntry = existing[storageKey] as TaskHistoryEntry;
-		
+		const entry = existing[existingIdx];
 		if (success) {
 			entry.successCount++;
-			entry.averageExecutionTime =
-				(entry.averageExecutionTime * (entry.successCount - 1) + executionTime) /
-				entry.successCount;
+			entry.steps = steps;
+			entry.selectors = { ...entry.selectors, ...selectors };
 		} else {
 			entry.failureCount++;
 		}
-		
 		entry.lastExecuted = Date.now();
-		entry.steps = steps; // Update with latest steps
-		entry.selectors = { ...entry.selectors, ...selectors }; // Merge selectors
+		entry.averageExecutionTime = (
+			(entry.averageExecutionTime * (entry.successCount + entry.failureCount - 1) + executionTime) /
+			(entry.successCount + entry.failureCount)
+		);
 		entry.confidence = calculateConfidence(entry);
-		
-		await chrome.storage.local.set({ [storageKey]: entry });
+		existing[existingIdx] = entry;
 	} else {
 		// Create new entry
-		const newEntry: TaskHistoryEntry = {
+		const entry: TaskHistoryEntry = {
 			id: generateUUID(),
 			taskDescription,
 			domainHash,
-			normalizedTask: normalizeDescription(taskDescription),
+			normalizedTask: fingerprint.normalizedTask,
 			steps,
 			successCount: success ? 1 : 0,
 			failureCount: success ? 0 : 1,
@@ -96,156 +145,125 @@ export async function saveTaskHistory(
 			createdAt: Date.now(),
 			averageExecutionTime: executionTime,
 			selectors,
-			confidence: success ? 0.5 : 0.1
+			confidence: success ? 0.5 : 0.1,
 		};
-		
-		await chrome.storage.local.set({ [storageKey]: newEntry });
-		
-		// Update index
-		await updateHistoryIndex(domainHash, fingerprint);
+		existing.push(entry);
+
+		// Enforce per-domain limit
+		if (existing.length > MAX_ENTRIES_PER_DOMAIN) {
+			existing.sort((a, b) => b.confidence - a.confidence);
+			existing.splice(MAX_ENTRIES_PER_DOMAIN);
+		}
 	}
+
+	// Update index
+	if (!index.domains[domainHash]) {
+		index.domains[domainHash] = [];
+	}
+	index.domains[domainHash] = existing.map(e => e.id);
+	index.totalEntries = Object.values(index.domains).reduce((sum, ids) => sum + ids.length, 0);
+	index.lastUpdated = Date.now();
+
+	// Persist
+	await chrome.storage.local.set({ [storageKey]: existing });
+	await saveHistoryIndex(index);
 }
 
-/**
- * Load all task history entries for a domain
- */
-export async function loadTaskHistory(domain: string): Promise<TaskHistoryEntry[]> {
-	const domainHash = await hashString(domain);
-	const indexData = await chrome.storage.local.get(HISTORY_INDEX_KEY);
-	const index: HistoryIndex = (indexData[HISTORY_INDEX_KEY] as HistoryIndex) || {};
-	
-	const fingerprints = index[domainHash] || [];
-	if (fingerprints.length === 0) {
-		return [];
-	}
-	
-	// Load all entries for this domain
-	const keys = fingerprints.map(fp => `taskHistory_${fp}`);
-	const data = await chrome.storage.local.get(keys);
-	
-	return Object.values(data) as TaskHistoryEntry[];
-}
-
-/**
- * Load all task history entries (for management UI)
- */
+/** Get all task history across all domains */
 export async function loadAllTaskHistory(): Promise<TaskHistoryEntry[]> {
-	const allData = await chrome.storage.local.get(null);
-	const entries: TaskHistoryEntry[] = [];
-	
-	for (const key in allData) {
-		if (key.startsWith('taskHistory_') && key !== HISTORY_INDEX_KEY) {
-			entries.push(allData[key] as TaskHistoryEntry);
-		}
+	const index = await loadHistoryIndex();
+	const all: TaskHistoryEntry[] = [];
+
+	for (const domainHash of Object.keys(index.domains)) {
+		const storageKey = `${HISTORY_PREFIX}${domainHash}`;
+		try {
+			const result = await chrome.storage.local.get(storageKey);
+			const entries = result[storageKey] || [];
+			all.push(...entries);
+		} catch { /* ignore */ }
 	}
-	
-	return entries;
+
+	return all.sort((a, b) => b.lastExecuted - a.lastExecuted);
 }
 
-/**
- * Update task history index
- */
-async function updateHistoryIndex(domainHash: string, fingerprint: string): Promise<void> {
-	const indexData = await chrome.storage.local.get(HISTORY_INDEX_KEY);
-	const index: HistoryIndex = (indexData[HISTORY_INDEX_KEY] as HistoryIndex) || {};
-	
-	if (!index[domainHash]) {
-		index[domainHash] = [];
-	}
-	
-	if (!index[domainHash].includes(fingerprint)) {
-		index[domainHash].push(fingerprint);
-	}
-	
-	await chrome.storage.local.set({ [HISTORY_INDEX_KEY]: index });
-}
-
-/**
- * Prune old task history entries
- */
-export async function pruneTaskHistory(): Promise<number> {
-	const allEntries = await loadAllTaskHistory();
-	const toPrune: string[] = [];
-	
-	for (const entry of allEntries) {
-		if (shouldPrunePattern(entry)) {
-			const fingerprint = await generateTaskFingerprint(entry.taskDescription, 'dummy');
-			toPrune.push(`taskHistory_${fingerprint}`);
-		}
-	}
-	
-	if (toPrune.length > 0) {
-		await chrome.storage.local.remove(toPrune);
-	}
-	
-	return toPrune.length;
-}
-
-/**
- * Clear all task history
- */
-export async function clearTaskHistory(): Promise<void> {
-	const allData = await chrome.storage.local.get(null);
-	const historyKeys: string[] = [];
-	
-	for (const key in allData) {
-		if (key.startsWith('taskHistory_')) {
-			historyKeys.push(key);
-		}
-	}
-	
-	if (historyKeys.length > 0) {
-		await chrome.storage.local.remove(historyKeys);
-	}
-}
-
-/**
- * Get task history statistics
- */
+/** Get history statistics */
 export async function getHistoryStats(): Promise<{
 	totalEntries: number;
 	totalSuccesses: number;
 	totalFailures: number;
+	domains: number;
 	storageSize: number;
 }> {
-	const allEntries = await loadAllTaskHistory();
-	
-	let totalSuccesses = 0;
-	let totalFailures = 0;
-	
-	for (const entry of allEntries) {
-		totalSuccesses += entry.successCount;
-		totalFailures += entry.failureCount;
-	}
-	
-	// Estimate storage size
-	const storageSize = JSON.stringify(allEntries).length;
-	
+	const all = await loadAllTaskHistory();
 	return {
-		totalEntries: allEntries.length,
-		totalSuccesses,
-		totalFailures,
-		storageSize
+		totalEntries: all.length,
+		totalSuccesses: all.reduce((sum, e) => sum + e.successCount, 0),
+		totalFailures: all.reduce((sum, e) => sum + e.failureCount, 0),
+		domains: new Set(all.map(e => e.domainHash)).size,
+		storageSize: JSON.stringify(all).length,
 	};
 }
 
-// Helper functions
-function normalizeDescription(description: string): string {
-	const stopWords = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for']);
-	return description.toLowerCase()
-		.replace(/[^a-z0-9\s]/g, '')
-		.split(/\s+/)
-		.filter(word => word.length > 0 && !stopWords.has(word))
-		.sort()
-		.join('_');
+/** Prune old/low-confidence entries */
+export async function pruneTaskHistory(): Promise<number> {
+	const index = await loadHistoryIndex();
+	let totalPruned = 0;
+
+	for (const domainHash of Object.keys(index.domains)) {
+		const storageKey = `${HISTORY_PREFIX}${domainHash}`;
+		try {
+			const result = await chrome.storage.local.get(storageKey);
+			const entries: TaskHistoryEntry[] = result[storageKey] || [];
+			const before = entries.length;
+			const kept = entries.filter(e => !shouldPrunePattern(e));
+			totalPruned += before - kept.length;
+
+			await chrome.storage.local.set({ [storageKey]: kept });
+			index.domains[domainHash] = kept.map(e => e.id);
+		} catch { /* ignore */ }
+	}
+
+	// Remove empty domains
+	for (const [hash, ids] of Object.entries(index.domains)) {
+		if (ids.length === 0) delete index.domains[hash];
+	}
+	index.totalEntries = Object.values(index.domains).reduce((sum, ids) => sum + ids.length, 0);
+	index.lastUpdated = Date.now();
+	await saveHistoryIndex(index);
+
+	return totalPruned;
 }
 
-async function hashString(str: string): Promise<string> {
-	const encoder = new TextEncoder();
-	const data = encoder.encode(str);
-	const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-	const hashArray = Array.from(new Uint8Array(hashBuffer));
-	return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+/** Clear all task history */
+export async function clearTaskHistory(): Promise<void> {
+	const index = await loadHistoryIndex();
+
+	for (const domainHash of Object.keys(index.domains)) {
+		await chrome.storage.local.remove(`${HISTORY_PREFIX}${domainHash}`);
+	}
+
+	await chrome.storage.local.remove(HISTORY_INDEX_KEY);
 }
 
+/** Build memory context from history for prompt injection */
+export async function buildMemoryContext(task: string, domain: string): Promise<string> {
+	const history = await loadTaskHistory(domain);
+	if (history.length === 0) return '';
 
+	const { findSimilarTasks } = await import('./taskMatcher');
+	const similar = await findSimilarTasks(task, domain, history, 0.6, 3);
+	if (similar.length === 0) return '';
+
+	const lines = similar.map(entry => {
+		const steps = entry.steps.map(s => {
+			const parts = [s.action];
+			if (s.target) parts.push(s.target);
+			if (s.value) parts.push(s.value);
+			if (s.url) parts.push(s.url);
+			return parts.join(':');
+		}).join(' → ');
+		return `Task: "${entry.taskDescription}" (${entry.successCount} successes, confidence: ${entry.confidence.toFixed(2)})\nSteps: ${steps}`;
+	});
+
+	return `Previously successful patterns for this domain:\n${lines.join('\n\n')}`;
+}

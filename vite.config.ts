@@ -4,6 +4,11 @@ import manifest from './src/manifest';
 
 export default defineConfig({
 	plugins: [crx({ manifest })],
+	test: {
+		environment: 'happy-dom',
+		include: ['tests/**/*.test.ts'],
+		globals: false,
+	},
 });
 
 

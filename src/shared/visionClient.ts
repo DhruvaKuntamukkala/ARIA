@@ -40,7 +40,7 @@ function detectApiFormat(baseUrl: string): 'ollama' | 'openai' {
         return 'openai';
     }
     // Default to Ollama for localhost:11434
-    if (baseUrl.includes('localhost:11434') || baseUrl.includes('ollama')) {
+    if (baseUrl.includes('127.0.0.1:11434') || baseUrl.includes('ollama')) {
         return 'ollama';
     }
     // Try OpenAI-compatible first (LM Studio default)
@@ -73,7 +73,7 @@ export async function findElementByVision(
     // Load config if not provided
     if (!baseUrl || !modelName) {
         const cfg = await loadLlmConfig();
-        baseUrl = baseUrl || cfg.baseUrl || 'http://localhost:1234';
+        baseUrl = baseUrl || cfg.baseUrl || 'http://127.0.0.1:1234';
         modelName = modelName || cfg.model || 'glm-4.6v-flash';
         apiKey = apiKey || cfg.apiKey;
     }
@@ -290,7 +290,7 @@ export async function isVisionModelAvailable(baseUrl?: string, modelName?: strin
     // Load config if not provided
     if (!baseUrl || !modelName) {
         const cfg = await loadLlmConfig();
-        baseUrl = baseUrl || cfg.baseUrl || 'http://localhost:1234';
+        baseUrl = baseUrl || cfg.baseUrl || 'http://127.0.0.1:1234';
         modelName = modelName || cfg.model;
         apiKey = apiKey || cfg.apiKey;
     }
@@ -314,12 +314,12 @@ export async function isVisionModelAvailable(baseUrl?: string, modelName?: strin
 
             return models.some((m: any) => {
                 const name = (m.name || '').toLowerCase();
-                return name.includes('llava') || 
-                       name.includes('qwen2-vl') || 
-                       name.includes('bakllava') ||
-                       name.includes('glm-4.6v') ||
-                       name.includes('glm-4-v') ||
-                       name.includes('vision');
+                return name.includes('llava') ||
+                    name.includes('qwen2-vl') ||
+                    name.includes('bakllava') ||
+                    name.includes('glm-4.6v') ||
+                    name.includes('glm-4-v') ||
+                    name.includes('vision');
             });
         } else {
             // OpenAI-compatible API: try listing models or test with a simple call
@@ -337,8 +337,8 @@ export async function isVisionModelAvailable(baseUrl?: string, modelName?: strin
                     const modelsData = await testResponse.json();
                     const models = modelsData.data || modelsData.models || [];
                     const modelNames = models.map((m: any) => (m.id || m.name || '').toLowerCase());
-                    
-                    return modelNames.some(name => 
+
+                    return modelNames.some(name =>
                         name.includes('glm-4.6v') ||
                         name.includes('glm-4-v') ||
                         name.includes('llava') ||
@@ -348,7 +348,7 @@ export async function isVisionModelAvailable(baseUrl?: string, modelName?: strin
                     );
                 }
             }
-            
+
             // If model name is provided, assume it's available (user knows what they're doing)
             return !!modelName;
         }

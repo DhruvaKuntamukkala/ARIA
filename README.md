@@ -1,161 +1,140 @@
-# ARIA - Autonomous Responsive Intelligent Agent
+# ARIA – Autonomous Responsive Intelligent Agent
 
 A Chrome extension that automates web tasks using AI planning and intelligent element detection. Built for Samsung Web Agentic AI demonstration.
 
 ## 🎯 What It Does
 
-ARIA is a Chrome extension that can understand natural language commands and execute them on websites. It can navigate, search, click, type, and interact with web pages automatically.
+ARIA is a Chrome extension that understands natural language commands and executes them on **any website**. It can navigate, search, click, type, fill forms, extract data, and summarize pages — all autonomously.
 
-**Tested and verified commands**:
-- "Search for lofi hip hop on YouTube"
-- "Search for iPhone 15 Pro Max on Amazon"
-- "Search for wireless headphones on Amazon"
-- "Search for cats on YouTube"
+**Example commands**:
+- `Search for lofi hip hop on YouTube`
+- `Search for iPhone 15 Pro Max on Amazon`
+- `Search for quantum physics on Wikipedia`
+- `Fill this job application form`
+- `Summarize this article`
+- `Extract product prices from this page`
 
 ## ✨ Key Features
 
-- **Dual-Mode Operation**: 
-  - **Heuristic Mode**: Quick start option for testing
-  - **LLM Mode**: Enhanced intelligent operation across all websites using AI to understand page structure
-- **Smart Element Detection**: Finds buttons, inputs, and links using semantic matching
-- **Shadow DOM Support**: Works with modern web components
-- **Live Progress Tracking**: See each step as it executes
-- **Automatic Fallback**: Robust error handling and retry mechanisms
+### 🤖 Multi-Provider LLM Support
+Connect to **any** LLM provider with runtime switching:
+| Provider | Model | Notes |
+|----------|-------|-------|
+| **Ollama** (local) | `qwen2.5:14b` | Free, private, no API key needed |
+| **OpenAI** | `gpt-4o-mini` | Fast, reliable |
+| **Google Gemini** | `gemini-2.0-flash` | Native API (not OpenAI-compatible) |
+| **Groq** | `llama-3.3-70b-versatile` | Ultra-fast inference |
+| **OpenRouter** | `qwen/qwen-2.5-32b-instruct` | Multi-model gateway |
+| **Custom** | Any | Any OpenAI-compatible API |
+
+### 📡 Real-Time Streaming
+SSE token streaming from all providers with live output display in the panel.
+
+### 🧠 Memory System
+- Learns from successful task executions
+- Replays known patterns instantly (no LLM call needed)
+- Memory-augmented prompts for better performance
+- Automatic pruning of old/failed patterns
+
+### 🔒 Encrypted Key Storage
+API keys encrypted with AES-GCM using Web Crypto API:
+- PBKDF2 key derivation from extension ID + random salt
+- Keys never stored in plaintext
+- Per-installation unique encryption
+- Key rotation support
+
+### 🔄 Agent Loop (Observe → Think → Act → Verify)
+Generalized multi-turn execution with:
+- Exponential backoff retries (3 attempts per step)
+- Consecutive failure detection (auto-abort after 5)
+- Wait loop detection (prevents infinite waits)
+- Automatic provider failover
+
+### 🎨 Premium UI
+Dark theme with glassmorphism, micro-animations, and:
+- Provider/model selector with auto-fill
+- API key validation badge
+- Live streaming output
+- Action step visualizer
+- Structured log viewer with export
+- Collapsible settings cards
+
+### 📊 Structured Logging
+- Levels: debug, info, warn, error
+- Categories for filtering
+- Export as JSON or plain text
+- Persistence to chrome.storage
+
+### 🔍 Detection Strategies
+- **DOM Snapshot** (default) — Full interactive element scan
+- **Accessibility Tree** — Faster, semantic-based
+- **Vision Model** — Screenshot-based fallback
+
+### 📋 Specialized Workflows
+- **Form Filling** — Auto-detects fields, LLM-assisted data extraction
+- **Data Extraction** — Structured data with CSV/JSON export
+- **Summarization** — Page content analysis with key points
 
 ## 🚀 Quick Start
 
 ### Step 1: Install Dependencies
 
 ```bash
-# Clone or download this repository
-cd ARIA-Autonomous-Responsive-Intelligent-Agent
-
-# Install dependencies
 npm install
-
-# Build the extension
 npm run build
 ```
 
 ### Step 2: Load Extension in Chrome
 
-1. Open Chrome and go to `chrome://extensions/`
-2. Enable **"Developer mode"** (toggle in top-right corner)
+1. Open Chrome → `chrome://extensions/`
+2. Enable **"Developer mode"** (toggle in top-right)
 3. Click **"Load unpacked"**
-4. Select the `dist` folder from this project
+4. Select the `dist` folder
 
-### Step 3: Configure LLM for Efficient Operation
+### Step 3: Configure a Provider
 
-**Important**: To use ARIA efficiently across all websites, configure an LLM API key.
+1. Click the ARIA extension icon → side panel opens
+2. Expand **⚙️ Provider & Model**
+3. Select your provider and enter your API key
+4. Click **Save Settings**
+5. Click **🔑 Validate Key** to verify
 
-#### Quick Test Mode (Optional)
-For initial testing with YouTube and Amazon, you can:
-1. Click the ARIA extension icon in Chrome toolbar
-2. Side panel opens on the right
-3. In "LLM Settings" section, select **"Heuristic (no LLM)"** for quick testing
-4. Try: `Search for cats on YouTube` or `Search for iPhone 15 Pro Max on Amazon`
-
-However, for full functionality and efficient operation on all websites, please configure LLM mode (see below).
-
-## 🧪 Tested & Working Use Cases
-
-### ✅ YouTube Search (Heuristic Mode)
-
-**Command**: `Search for [anything] on YouTube`
-
-**Examples**:
-- "Search for lofi hip hop on YouTube"
-- "Search for coding tutorials on YouTube"
-- "Search for funny cat videos on YouTube"
-
-**What it does**:
-1. Navigates to https://www.youtube.com
-2. Waits for page to load completely
-3. Finds the search input box
-4. Types your search query
-5. Clicks the search button
-6. Shows you the results
-
-### ✅ Amazon Search (Heuristic Mode)
-
-**Command**: `Search for [product] on Amazon`
-
-**Examples**:
-- "Search for iPhone 15 Pro Max on Amazon"
-- "Search for wireless headphones on Amazon"
-- "Search for laptop stand on Amazon"
-
-**What it does**:
-1. Navigates to https://www.amazon.com
-2. Waits for page to load
-3. Finds the search input box
-4. Types your product query
-5. Clicks the search button
-6. Shows you the results
-
-## 🤖 LLM Integration (Required for Efficient Multi-Site Operation)
-
-To use ARIA efficiently across all websites, configure an LLM API key.
-
-### Important: Add Your Own LLM API Key
-
-ARIA does **not** include any API keys. You must provide your own LLM API key for optimal performance across different websites.
-
-### Option 1: OpenRouter (Easiest)
-
-1. Sign up at [openrouter.ai](https://openrouter.ai/)
-2. Get your API key from the dashboard
-3. In ARIA side panel:
-   - **Mode**: Select "LLM via proxy"
-   - **Base URL**: `https://openrouter.ai/api/v1`
-   - **API Key**: Paste your OpenRouter API key
-   - **Model**: `qwen/qwen-2.5-32b-instruct` (recommended, Apache 2.0 license)
-4. Click **"Save"**
-
-**Recommended Models** (all open-source with permissive licenses):
-- `qwen/qwen-2.5-32b-instruct` (Apache 2.0) - Best overall
-- `mistralai/mixtral-8x7b-instruct` (Apache 2.0) - Fast
-- `meta-llama/llama-3.3-70b-instruct` (Llama 3 license)
-
-### Option 2: Ollama (Local, Free)
-
-Run models locally on your machine:
-
-1. Install Ollama from [ollama.ai](https://ollama.ai/)
-2. Download a model: `ollama pull qwen2.5:32b`
-3. Start Ollama (runs on `http://localhost:11434`)
-4. In ARIA side panel:
-   - **Mode**: Select "LLM via proxy"
-   - **Base URL**: `http://localhost:11434/v1`
-   - **API Key**: Leave empty
-   - **Model**: `qwen2.5:32b`
-5. Click **"Save"**
-
-### Option 3: Other LLM Providers
-
-You can use any OpenAI-compatible API:
-- Together AI
-- Anyscale
-- Replicate
-- Your own vLLM/LM Studio server
-
-Just configure the Base URL, API Key, and Model name accordingly.
+#### Quick Test (No API Key)
+Select **Mode: Heuristic** to test basic search tasks on YouTube, Amazon, Google, and Wikipedia.
 
 ## 📁 Project Structure
 
 ```
 ARIA-Autonomous-Responsive-Intelligent-Agent/
 ├── src/
-│   ├── manifest.ts          # Chrome extension manifest
-│   ├── background.ts         # Service worker (message routing)
-│   ├── content.ts            # Content script (DOM interaction)
-│   ├── panel.ts              # Side panel logic
-│   ├── panel.html            # Side panel UI
-│   └── shared/
-│       ├── types.ts          # TypeScript interfaces
-│       ├── storage.ts        # Chrome storage helpers
-│       └── llmClient.ts      # LLM API client
-├── dist/                     # Build output (load this in Chrome)
+│   ├── manifest.ts          # Chrome extension manifest (MV3)
+│   ├── background.ts        # Service worker (crash recovery, keep-alive)
+│   ├── content.ts           # Content script (DOM interaction, element finding)
+│   ├── panel.ts             # Side panel logic (agent loop, UI, workflows)
+│   ├── panel.html           # Side panel UI (premium dark theme)
+│   ├── stealth-inject.ts    # Anti-bot detection bypass
+│   ├── shared/
+│   │   ├── types.ts         # All TypeScript interfaces (single source of truth)
+│   │   ├── llmClient.ts     # Multi-provider LLM client with streaming
+│   │   ├── storage.ts       # Chrome storage helpers + memory context
+│   │   ├── logger.ts        # Structured logging system
+│   │   ├── keyManager.ts    # AES-GCM encrypted key storage
+│   │   ├── taskMatcher.ts   # Fuzzy matching for task history
+│   │   ├── taskClassifier.ts # Task type classification
+│   │   ├── stealth.ts       # Anti-detection utilities
+│   │   ├── userProfile.ts   # User profile for form filling
+│   │   ├── sitePatterns.ts  # Site-specific patterns
+│   │   ├── communityPatterns.ts # Community patterns
+│   │   ├── telemetry.ts     # Usage telemetry
+│   │   ├── visionClient.ts  # Vision model client
+│   │   └── accessibilitySnapshot.ts # A11y tree snapshot
+│   └── workflows/
+│       ├── formFilling.ts   # Form detection & filling
+│       ├── dataExtraction.ts # Structured data extraction
+│       └── summarization.ts # Page summarization
+├── tests/
+│   └── smoke.test.ts        # Vitest smoke tests (16 tests)
+├── dist/                    # Build output (load this in Chrome)
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
@@ -164,118 +143,67 @@ ARIA-Autonomous-Responsive-Intelligent-Agent/
 
 ## 🏗️ Architecture
 
-### How It Works
-
-1. **User Input**: You type a command in the side panel
-2. **Task Planning**:
-   - **Heuristic Mode**: Quick pattern-based approach for testing
-   - **LLM Mode**: AI analyzes the page and generates intelligent steps for all websites
-3. **Execution**: Content script executes steps one by one
-4. **Feedback**: Progress displayed in real-time
-
 ### Message Flow
 
 ```
-Side Panel (UI) → Background Script → Content Script → DOM
-     ↑                                        ↓
-     └────────── Progress Updates ────────────┘
+Side Panel (UI) → Background Service Worker → Content Script → DOM
+     ↑                                              ↓
+     └──────────── Progress Updates ────────────────┘
+```
+
+### Agent Loop
+
+```
+1. OBSERVE  → Take page snapshot (DOM / A11y / Vision)
+2. THINK    → Send to LLM with task + context + memory
+3. ACT      → Execute action with retry (up to 3x)
+4. VERIFY   → Check for stuck loops, failures
+5. REPEAT   → Until DONE or max iterations
 ```
 
 ### Supported Actions
 
-- **NAVIGATE**: Go to a URL
-- **FIND**: Locate an element by description
-- **TYPE**: Enter text into an input field
-- **CLICK**: Click a button or link
-- **WAIT**: Wait for an element to appear
-- **HIGHLIGHT**: Visual feedback on found elements
+| Action | Description | Example |
+|--------|-------------|---------|
+| `NAVIGATE` | Go to a URL | `NAVIGATE:https://youtube.com` |
+| `FIND` | Locate element by description | `FIND:search box` |
+| `TYPE` | Enter text | `TYPE:AUTO:hello world` |
+| `CLICK` | Click an element | `CLICK:#submit-btn` |
+| `WAIT` | Wait for duration | `WAIT:2000` |
+| `SELECT` | Select dropdown option | `SELECT:#country:USA` |
+| `SCROLL` | Scroll page | `SCROLL:down` |
+| `DONE` | Task complete | `DONE` |
 
 ## 🔧 Development
 
-### Build Commands
-
 ```bash
 npm install          # Install dependencies
-npm run build        # Build for production
 npm run dev          # Build with watch mode
+npm run build        # Build for production
+npm test             # Run tests (vitest)
 ```
-
-### Extending Functionality
-
-You can extend ARIA by customizing pattern recognition in `src/panel.ts` or enhancing the LLM prompts for better page understanding. The modular architecture allows for easy customization and extension of supported actions and workflows.
 
 ## 🐛 Troubleshooting
 
-### "Element not found" errors
+| Issue | Solution |
+|-------|----------|
+| Element not found | Enable LLM mode for better detection |
+| LLM returns no steps | Check API key, try different model |
+| Connection error | Reload page after loading extension |
+| Slow performance | Try Groq (fastest) or local Ollama |
 
-- Configure LLM mode for better element detection across all websites
-- Reload the page after reloading the extension
-- Try the command again
-
-### LLM returns no steps
-
-- Check that you've entered your API key correctly
-- Verify the API key has credits (for paid services)
-- Check browser console for errors (F12)
-- Try a different model if the current one isn't responding
-
-### "Could not establish connection" errors
-
-- Reload the page after loading the extension
-- Make sure the extension is enabled in `chrome://extensions/`
-- Try clicking the extension icon again
-
-### Page not loading completely
-
-- Increase the wait timeout in `src/content.ts` (default 8 seconds)
-- Some websites may need longer to stabilize
-
-## 📜 Licenses
-
-### This Project
+## 📜 License
 
 Built with open-source tools under permissive licenses:
 - **TypeScript** (Apache 2.0)
 - **Vite** (MIT)
 - **Chrome Extension APIs** (Google)
 
-### Recommended LLMs
-
-Use open-source models with permissive licenses:
-- **Qwen 2.5** (Apache 2.0) - Recommended
-- **Mixtral** (Apache 2.0)
-- **Phi-3** (MIT)
+Recommended LLMs — all open-source with permissive licenses:
+- **Qwen 2.5** (Apache 2.0) — Recommended
 - **Llama 3.3** (Llama 3 Community License)
-
-⚠️ **Note**: OpenAI models are NOT recommended due to closed-source and restrictive licensing.
-
-## 🎥 Demo
-
-Try these verified commands to see ARIA in action:
-
-1. **YouTube Search**: "Search for lofi hip hop on YouTube"
-2. **Amazon Search**: "Search for mechanical keyboard on Amazon"
-
-For best results across all websites, configure LLM mode with your API key.
-
-## 🙏 Credits
-
-Built for Samsung Web Agentic AI demonstration.
-
-**Technologies Used**:
-- Chrome Extension Manifest V3
-- TypeScript
-- Vite + @crxjs/vite-plugin
-- Chrome APIs (storage, scripting, sidePanel, tabs)
+- **Gemini Flash** (Google Terms)
 
 ---
 
-## 📞 Support
-
-If you encounter issues:
-1. Check the **Troubleshooting** section above
-2. Ensure your LLM API key is configured correctly for multi-site operation
-3. Make sure the extension is properly loaded in Chrome
-4. Try reloading both the extension and the page
-
-**Recommendation**: For the best experience across all websites, configure **LLM mode** with your API key!
+Built for Samsung Web Agentic AI demonstration.
